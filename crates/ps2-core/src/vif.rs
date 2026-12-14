@@ -8,6 +8,7 @@
 use crate::gif::Gif;
 use crate::gs::GsFront;
 use crate::vu1::Vu1;
+use std::collections::VecDeque;
 use tracing::{trace, warn};
 use serde::{Deserialize, Serialize};
 
@@ -68,6 +69,18 @@ pub struct Vif {
     /// Ring of the last command words, dumped when the stream desyncs.
     history: [u32; 8],
     hist_pos: usize,
+    /// VIFn_ERR.MII: the `I` bit of a VIFcode is ignored while set.
+    mii: bool,
+    /// A VIFcode with the `I` bit is in progress; the stall starts when it
+    /// completes.
+    irq_pending: bool,
+    /// Stalled on an `I`-bit interrupt until VIFn_FBRST.STC.
+    stalled_int: bool,
+    /// Interrupt not yet raised on the INTC; the bus takes it.
+    irq_edge: bool,
+    /// Words that arrived during the stall, fed in order on STC. At most
+    /// the rest of a DMA quadword, unless software writes the FIFO directly.
+    pending: VecDeque<u32>,
 }
 
 impl Default for Vif {
@@ -96,6 +109,47 @@ impl Vif {
             warned_cmds: 0,
             history: [0; 8],
             hist_pos: 0,
+            mii: false,
+            irq_pending: false,
+            stalled_int: false,
+            irq_edge: false,
+            pending: VecDeque::new(),
+        }
+    }
+
+    pub fn set_mii(&mut self, mii: bool) {
+        self.mii = mii;
+    }
+
+    /// Stalled on an `I`-bit interrupt (VIFn_STAT.VIS/INT).
+    pub fn stalled(&self) -> bool {
+        self.stalled_int
+    }
+
+    /// True once per interrupt; the bus raises the INTC line on it.
+    pub fn take_irq(&mut self) -> bool {
+        std::mem::take(&mut self.irq_edge)
+    }
+
+    /// VIFn_FBRST.RST: drop the command in progress and any stall.
+    pub fn reset(&mut self) {
+        self.state = State::Cmd;
+        self.buf_len = 0;
+        self.irq_pending = false;
+        self.stalled_int = false;
+        self.irq_edge = false;
+        self.pending.clear();
+    }
+
+    /// VIFn_FBRST.STC: end the stall and feed the words held during it,
+    /// up to the next `I`-bit stall.
+    pub fn clear_stall(&mut self, gs: &mut GsFront, gif: &mut Gif, vu1: &mut Vu1) {
+        self.stalled_int = false;
+        while !self.stalled_int {
+            let Some(w) = self.pending.pop_front() else {
+                break;
+            };
+            self.process_word(gs, gif, vu1, w);
         }
     }
 
@@ -222,6 +276,14 @@ impl Vif {
 
     /// Feed one 32-bit word of the VIF1 stream.
     pub fn push_word(&mut self, gs: &mut GsFront, gif: &mut Gif, vu1: &mut Vu1, w: u32) {
+        if self.stalled_int {
+            self.pending.push_back(w);
+            return;
+        }
+        self.process_word(gs, gif, vu1, w);
+    }
+
+    fn process_word(&mut self, gs: &mut GsFront, gif: &mut Gif, vu1: &mut Vu1, w: u32) {
         match &mut self.state {
             State::Cmd => self.command(gs, gif, vu1, w),
             State::Stmask => {
@@ -270,9 +332,25 @@ impl Vif {
                 }
             }
         }
+        // The stall starts once the VIFcode carrying the `I` bit has
+        // finished, data words included.
+        if self.irq_pending && matches!(self.state, State::Cmd) {
+            self.irq_pending = false;
+            self.stalled_int = true;
+            self.irq_edge = true;
+        }
     }
 
     fn command(&mut self, gs: &mut GsFront, gif: &mut Gif, vu1: &mut Vu1, w: u32) {
+        if w & 0x8000_0000 != 0 && !self.mii {
+            // MARK interrupts without stalling (PCSX2 leaves VIS clear for
+            // it, so the DMA keeps going).
+            if (w >> 24) & 0x7F == 0x07 {
+                self.irq_edge = true;
+            } else {
+                self.irq_pending = true;
+            }
+        }
         let cmd = (w >> 24) & 0x7F;
         let imm = w & 0xFFFF;
         let num = (w >> 16) & 0xFF;
@@ -523,5 +601,65 @@ mod tests {
         r.feed(&[0x4A01_0001, 0xDEAD, 0xBEEF]);
         assert!(r.in_cmd_state());
         assert_eq!(&r.vu1.micro[8..12], &[0xAD, 0xDE, 0, 0]);
+    }
+
+    /// A NOP with the `I` bit stalls the VIF; the UNPACK behind it in the
+    /// same quadword waits until STC.
+    #[test]
+    fn interrupt_bit_stalls_until_stc() {
+        let mut r = Rig::new();
+        r.feed(&[0x8000_0000, 0x6C01_0000, 0x11, 0x22, 0x33, 0x44]);
+        assert!(r.vif.stalled());
+        assert!(r.vif.take_irq());
+        assert!(!r.vif.take_irq());
+        assert_eq!(&r.vu1.data[0..4], &[0, 0, 0, 0]);
+
+        r.vif.clear_stall(&mut r.gs, &mut r.gif, &mut r.vu1);
+        assert!(!r.vif.stalled());
+        assert!(r.in_cmd_state());
+        assert_eq!(&r.vu1.data[0..4], &0x11u32.to_le_bytes());
+        assert_eq!(&r.vu1.data[12..16], &0x44u32.to_le_bytes());
+    }
+
+    /// On a multi-word VIFcode the stall starts after its last data word.
+    #[test]
+    fn interrupt_bit_waits_for_the_command_data() {
+        let mut r = Rig::new();
+        r.feed(&[0xEC01_0000, 0x11, 0x22, 0x33]);
+        assert!(!r.vif.stalled());
+        r.feed(&[0x44]);
+        assert!(r.vif.stalled());
+        assert_eq!(&r.vu1.data[12..16], &0x44u32.to_le_bytes());
+    }
+
+    #[test]
+    fn mark_interrupts_without_stalling() {
+        let mut r = Rig::new();
+        r.feed(&[0x8700_1234, 0x6C01_0000, 0x11, 0x22, 0x33, 0x44]);
+        assert!(r.vif.take_irq());
+        assert!(!r.vif.stalled());
+        assert_eq!(&r.vu1.data[12..16], &0x44u32.to_le_bytes());
+    }
+
+    #[test]
+    fn mii_masks_the_interrupt_bit() {
+        let mut r = Rig::new();
+        r.vif.set_mii(true);
+        r.feed(&[0x8000_0000, 0x0000_0000]);
+        assert!(!r.vif.stalled());
+        assert!(!r.vif.take_irq());
+    }
+
+    /// A state saved during a stall loads stalled, with the held words.
+    #[test]
+    fn a_stall_survives_a_state_round_trip() {
+        let mut r = Rig::new();
+        r.feed(&[0x8000_0000, 0x6C01_0000, 0x11, 0x22, 0x33, 0x44]);
+        r.vif.take_irq();
+        let bytes = postcard::to_allocvec(&r.vif).unwrap();
+        r.vif = postcard::from_bytes(&bytes).unwrap();
+        assert!(r.vif.stalled());
+        r.vif.clear_stall(&mut r.gs, &mut r.gif, &mut r.vu1);
+        assert_eq!(&r.vu1.data[12..16], &0x44u32.to_le_bytes());
     }
 }

@@ -913,6 +913,8 @@ pub const MEMCARD_PAGES: usize = 16384;
 const MEMCARD_BLOCK: usize = 16;
 /// VIF_STAT.FDR: the VIF FIFO's transfer direction.
 const VIF_STAT_FDR: u64 = 1 << 23;
+const VIF_STAT_VIS: u64 = 1 << 10;
+const VIF_STAT_INT: u64 = 1 << 11;
 /// Sector size the PS1 read command works in, unrelated to the PS2 page size.
 const PS1_SECTOR: usize = 128;
 
@@ -2338,9 +2340,17 @@ impl Bus {
             // nothing has needed yet.
             0x1000_3020 => 0,
             // VIF0_STAT / VIF1_STAT. Same story — the parser is never caught
-            // mid-code. FDR is kept as written; GS-to-EE readback through the
+            // mid-code; the only stall modelled is the `I`-bit one (VIS and
+            // INT). FDR is kept as written; GS-to-EE readback through the
             // FIFO is not modelled, and a set FDR is warned about on write.
-            0x1000_3800 | 0x1000_3C00 => read_le::<4>(&self.mmio, off & !3) & VIF_STAT_FDR,
+            0x1000_3800 | 0x1000_3C00 => {
+                let vif = if off & 0x400 == 0 { &self.vif0 } else { &self.vif1 };
+                let mut s = read_le::<4>(&self.mmio, off & !3) & VIF_STAT_FDR;
+                if vif.stalled() {
+                    s |= VIF_STAT_VIS | VIF_STAT_INT;
+                }
+                s
+            }
             0x1000_8000 => self.dma_vif0.chcr as u64,
             0x1000_8010 => self.dma_vif0.madr as u64,
             0x1000_8020 => self.dma_vif0.qwc as u64,
@@ -2455,6 +2465,7 @@ impl Bus {
                     let Bus { vif0, gs, gif, vu0, .. } = self;
                     vif0.push_word(gs, gif, vu0, w);
                 }
+                self.vif0_check_irq();
                 return;
             }
             // IPU_FROM (ch3): normal mode only; it runs as far as the
@@ -2629,6 +2640,39 @@ impl Bus {
             0x1000_3C00 if v & u64::from(VIF_STAT_FDR) != 0 => {
                 warn!(target: "ps2_core::bus::vif", "VIF1 GS-to-EE readback requested (not modelled)");
             }
+            // VIFn_FBRST: RST (bit 0) resets the parser, STC (bit 3) ends an
+            // `I`-bit stall and resumes the channel feeding it.
+            0x1000_3810 => {
+                if v & 1 != 0 {
+                    self.vif0.reset();
+                }
+                if v & 8 != 0 {
+                    let Bus { vif0, gs, gif, vu0, .. } = self;
+                    vif0.clear_stall(gs, gif, vu0);
+                    self.vif0_check_irq();
+                    if self.dma_vif0.chcr & EE_CHCR_STR != 0 {
+                        self.pump_vif0();
+                    }
+                }
+                return;
+            }
+            0x1000_3C10 => {
+                if v & 1 != 0 {
+                    self.vif1.reset();
+                }
+                if v & 8 != 0 {
+                    let Bus { vif1, gs, gif, vu1, .. } = self;
+                    vif1.clear_stall(gs, gif, vu1);
+                    self.vif1_check_irq();
+                    if self.dma_vif1.chcr & EE_CHCR_STR != 0 {
+                        self.pump_vif1();
+                    }
+                }
+                return;
+            }
+            // VIFn_ERR: stored as written; MII masks the `I` bit.
+            0x1000_3820 => self.vif0.set_mii(v & 1 != 0),
+            0x1000_3C20 => self.vif1.set_mii(v & 1 != 0),
             // VIF1 FIFO: direct programmed writes feed the same parser.
             0x1000_5000..=0x1000_5FF0 => {
                 for i in 0..(N as u32 / 4) {
@@ -2636,6 +2680,7 @@ impl Bus {
                     self.vif1
                         .push_word(&mut self.gs, &mut self.gif, &mut self.vu1, w);
                 }
+                self.vif1_check_irq();
                 return;
             }
             // EE DMAC SIF channels: starting a transfer pumps it to completion.
@@ -2978,6 +3023,10 @@ impl Bus {
         let _p = prof::scope(prof::Slot::Vif1);
         let mut guard = 0u32;
         while self.dma_vif0.chcr & EE_CHCR_STR != 0 {
+            // An `I`-bit stall holds the channel with STR set until STC.
+            if self.vif0.stalled() {
+                break;
+            }
             guard += 1;
             if guard > 1_000_000 {
                 warn!(target: "ps2_core::bus::dma", "VIF0 DMA hit its iteration limit");
@@ -2991,6 +3040,7 @@ impl Bus {
                 }
                 self.dma_vif0.madr = self.dma_vif0.madr.wrapping_add(16);
                 self.dma_vif0.qwc -= 1;
+                self.vif0_check_irq();
                 continue;
             }
             // Block finished.
@@ -3083,6 +3133,21 @@ impl Bus {
                     .push_word(&mut self.gs, &mut self.gif, &mut self.vu0, tag[3]);
             }
             self.dma_vif0.qwc = qwc;
+            self.vif0_check_irq();
+        }
+    }
+
+    fn vif0_check_irq(&mut self) {
+        if self.vif0.take_irq() {
+            self.intc_stat |= 1 << 4;
+            self.intc_changed();
+        }
+    }
+
+    fn vif1_check_irq(&mut self) {
+        if self.vif1.take_irq() {
+            self.intc_stat |= 1 << 5;
+            self.intc_changed();
         }
     }
 
@@ -3091,6 +3156,9 @@ impl Bus {
         let _p = prof::scope(prof::Slot::Vif1);
         let mut guard = 0u32;
         while self.dma_vif1.chcr & EE_CHCR_STR != 0 {
+            if self.vif1.stalled() {
+                break;
+            }
             guard += 1;
             if guard > 1_000_000 {
                 warn!(target: "ps2_core::bus::dma", "VIF1 DMA hit its iteration limit");
@@ -3104,6 +3172,7 @@ impl Bus {
                 }
                 self.dma_vif1.madr = self.dma_vif1.madr.wrapping_add(16);
                 self.dma_vif1.qwc -= 1;
+                self.vif1_check_irq();
                 continue;
             }
             // Block finished.
@@ -3196,6 +3265,7 @@ impl Bus {
                     .push_word(&mut self.gs, &mut self.gif, &mut self.vu1, tag[3]);
             }
             self.dma_vif1.qwc = qwc;
+            self.vif1_check_irq();
         }
     }
 
@@ -4930,6 +5000,34 @@ mod tests {
         assert_eq!(b.sif.fifo1.len(), 4);
         assert_eq!(b.sif.fifo1[0], 0x1111_1111);
         assert_eq!(b.read32(0x1000_C430), 0x0002_0000);
+    }
+
+    /// A VIF0 DMA transfer that hits an `I`-bit VIFcode raises INTC bit 4
+    /// and holds the channel until VIF0_FBRST.STC, then finishes.
+    #[test]
+    fn vif0_dma_stalls_on_the_interrupt_bit_until_stc() {
+        let mut b = bus();
+        // NOP with I, UNPACK V4-32 of one vector, then its data.
+        for (i, w) in [0x8000_0000u32, 0x6C01_0000, 0x11, 0x22, 0x33, 0x44, 0, 0]
+            .into_iter()
+            .enumerate()
+        {
+            b.write32(0x0001_0000 + 4 * i as u32, w);
+        }
+        b.write32(0x1000_8010, 0x0001_0000); // MADR
+        b.write32(0x1000_8020, 2); // QWC
+        b.write32(0x1000_8000, 0x101); // normal, from memory, start
+        assert_ne!(b.read32(0x1000_8000) & EE_CHCR_STR, 0);
+        assert_eq!(b.read32(0x1000_8020), 1);
+        assert_ne!(b.read32(0x1000_F000) & 1 << 4, 0);
+        assert_ne!(b.read32(0x1000_3800) & (1 << 10 | 1 << 11), 0);
+        assert_eq!(&b.vu0.data[0..4], &[0, 0, 0, 0]);
+
+        b.write32(0x1000_3810, 8); // STC
+        assert_eq!(b.read32(0x1000_8000) & EE_CHCR_STR, 0);
+        assert_eq!(b.read32(0x1000_3800) & (1 << 10 | 1 << 11), 0);
+        assert_eq!(&b.vu0.data[0..4], &0x11u32.to_le_bytes());
+        assert_eq!(&b.vu0.data[12..16], &0x44u32.to_le_bytes());
     }
 
     /// A normal transfer borrowing channel 4 -- the movie player feeds the
