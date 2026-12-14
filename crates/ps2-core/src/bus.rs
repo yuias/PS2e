@@ -3900,7 +3900,9 @@ impl Bus {
                 }
                 self.dma_sif1.qwc = 0;
                 progressed = true;
-                if self.dma_sif1.tag_end {
+                // A normal-mode transfer is one block with no tag after it.
+                let normal = (self.dma_sif1.chcr >> 2) & 3 == 0;
+                if normal || self.dma_sif1.tag_end {
                     self.dma_sif1.chcr &= !EE_CHCR_STR;
                     self.dma_sif1.tag_end = false;
                     self.ee_dma_irq(6);
@@ -4910,6 +4912,24 @@ mod tests {
         ipu_bclr(&mut b);
         assert_eq!(b.read32(0x1000_B400) & EE_CHCR_STR, 0);
         assert_eq!(b.read32(0x1000_B430), 0x0010_0020);
+    }
+
+    /// A normal-mode EE SIF1 transfer ends after its block; it must not go
+    /// on to read a source-chain tag at TADR.
+    #[test]
+    fn ee_sif1_normal_transfer_ends_after_its_block() {
+        let mut b = bus();
+        b.write32(0x0001_0000, 0x1111_1111);
+        // An `end` tag with one quadword behind it, where TADR points.
+        b.write32(0x0002_0000, 0x7000_0001);
+        b.write32(0x1000_C430, 0x0002_0000); // TADR
+        b.write32(0x1000_C410, 0x0001_0000); // MADR
+        b.write32(0x1000_C420, 1); // QWC
+        b.write32(0x1000_C400, 0x101); // normal, from memory, start
+        assert_eq!(b.read32(0x1000_C400) & EE_CHCR_STR, 0);
+        assert_eq!(b.sif.fifo1.len(), 4);
+        assert_eq!(b.sif.fifo1[0], 0x1111_1111);
+        assert_eq!(b.read32(0x1000_C430), 0x0002_0000);
     }
 
     /// A normal transfer borrowing channel 4 -- the movie player feeds the
