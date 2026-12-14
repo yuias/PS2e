@@ -596,11 +596,15 @@ impl Worker {
                 && w > 0
                 && h > 0
             {
+                // The same frame published again would be uploaded again;
+                // the repaint below still runs so the status line stays live.
                 let mut f = self.shared.frame.lock().unwrap();
-                f.width = w;
-                f.height = h;
-                f.rgba = rgba;
-                f.seq = f.seq.wrapping_add(1);
+                if f.width != w || f.height != h || !Arc::ptr_eq(&f.rgba, &rgba) {
+                    f.width = w;
+                    f.height = h;
+                    f.rgba = rgba;
+                    f.seq = f.seq.wrapping_add(1);
+                }
             }
             self.ctx.request_repaint();
         }
