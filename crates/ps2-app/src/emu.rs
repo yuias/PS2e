@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-/// Emulation slice: 5ms of machine time per pacer iteration.
+/// Emulation slice: 1ms of machine time per pacer iteration. Short so that
+/// audio arrives in small batches; 5ms batches made the playback rate
+/// warble at the batch rate.
 const SLICE: u64 = EE_CLOCK_HZ / 1000;
 /// Audio cushion the pacer keeps buffered (frames; ~80ms at 48kHz). Doubles
 /// as the output latency, and absorbs host-side load spikes of the same
