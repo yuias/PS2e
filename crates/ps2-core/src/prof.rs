@@ -1,9 +1,10 @@
 //! Coarse subsystem time accounting for the `profile` feature.
 //!
 //! Sampling profilers need elevation on Windows, so the bring-up loop uses
-//! cheap TSC scopes instead: `let _g = prof::scope(Slot::X);` charges the
-//! time until the guard drops. Scopes nest, and time is always charged to
-//! the innermost open scope, so every bucket is *self* time. Without the
+//! cheap cycle-counter scopes instead (TSC on x86-64, CNTVCT_EL0 on
+//! aarch64): `let _g = prof::scope(Slot::X);` charges the time until the
+//! guard drops. Scopes nest, and time is always charged to the innermost
+//! open scope, so every bucket is *self* time. Without the
 //! feature the guard is a ZST and everything compiles to nothing.
 
 #[cfg(feature = "profile")]
@@ -77,7 +78,13 @@ fn tsc() -> u64 {
     unsafe {
         core::arch::x86_64::_rdtsc()
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        let v: u64;
+        core::arch::asm!("mrs {}, cntvct_el0", out(reg) v, options(nomem, nostack, preserves_flags));
+        v
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     0
 }
 
@@ -164,7 +171,7 @@ static PARTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 #[cfg(feature = "profile")]
 static PART_SAMPLES: AtomicU64 = AtomicU64::new(0);
 
-/// TSC now (0 without the feature).
+/// Cycle counter now (0 without the feature).
 #[inline(always)]
 pub fn now() -> u64 {
     #[cfg(feature = "profile")]
