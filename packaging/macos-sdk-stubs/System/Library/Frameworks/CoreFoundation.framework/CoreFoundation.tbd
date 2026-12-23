@@ -1,0 +1,48 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation'
+exports:
+  - targets: [ arm64-macos ]
+    symbols:
+      - _CFAbsoluteTimeGetCurrent
+      - _CFArrayCreate
+      - _CFArrayGetCount
+      - _CFArrayGetValueAtIndex
+      - _CFCopyDescription
+      - _CFDataGetBytePtr
+      - _CFDictionaryCreate
+      - _CFGetTypeID
+      - _CFNumberCreate
+      - _CFNumberGetTypeID
+      - _CFNumberGetValue
+      - _CFRelease
+      - _CFRetain
+      - _CFRunLoopAddObserver
+      - _CFRunLoopAddSource
+      - _CFRunLoopAddTimer
+      - _CFRunLoopGetCurrent
+      - _CFRunLoopGetMain
+      - _CFRunLoopObserverCreate
+      - _CFRunLoopPerformBlock
+      - _CFRunLoopRun
+      - _CFRunLoopSourceCreate
+      - _CFRunLoopSourceSignal
+      - _CFRunLoopTimerCreate
+      - _CFRunLoopTimerInvalidate
+      - _CFRunLoopTimerSetNextFireDate
+      - _CFRunLoopWakeUp
+      - _CFStringCreateWithBytesNoCopy
+      - _CFStringCreateWithCString
+      - _CFStringGetBytes
+      - _CFStringGetLength
+      - _CFStringGetTypeID
+      - _CFUUIDGetUUIDBytes
+      - _kCFAllocatorDefault
+      - _kCFAllocatorNull
+      - _kCFRunLoopCommonModes
+      - _kCFRunLoopDefaultMode
+      - _kCFTypeArrayCallBacks
+      - _kCFTypeDictionaryKeyCallBacks
+      - _kCFTypeDictionaryValueCallBacks
+...

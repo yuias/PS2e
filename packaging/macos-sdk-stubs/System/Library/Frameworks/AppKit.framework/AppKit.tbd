@@ -1,0 +1,15 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit'
+exports:
+  - targets: [ arm64-macos ]
+    symbols:
+      - _NSApp
+      - _NSAppKitVersionNumber
+      - _NSAppearanceNameAqua
+      - _NSDeviceRGBColorSpace
+      - _NSFilenamesPboardType
+      - _NSPasteboardTypeString
+      - _NSViewFrameDidChangeNotification
+...

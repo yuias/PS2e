@@ -1,0 +1,37 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics'
+exports:
+  - targets: [ arm64-macos ]
+    symbols:
+      - _CGAcquireDisplayFadeReservation
+      - _CGAssociateMouseAndMouseCursorPosition
+      - _CGColorSpaceCreateDeviceRGB
+      - _CGColorSpaceCreateWithName
+      - _CGDataProviderCreateWithData
+      - _CGDisplayBounds
+      - _CGDisplayCapture
+      - _CGDisplayCopyDisplayMode
+      - _CGDisplayFade
+      - _CGDisplayModeGetRefreshRate
+      - _CGDisplayModeRelease
+      - _CGDisplayModeRetain
+      - _CGDisplayModelNumber
+      - _CGDisplayPixelsHigh
+      - _CGDisplayPixelsWide
+      - _CGDisplayRelease
+      - _CGDisplaySetDisplayMode
+      - _CGGetActiveDisplayList
+      - _CGImageCreate
+      - _CGMainDisplayID
+      - _CGReleaseDisplayFadeReservation
+      - _CGRestorePermanentDisplayConfiguration
+      - _CGSMainConnectionID
+      - _CGSSetWindowBackgroundBlurRadius
+      - _CGShieldingWindowLevel
+      - _CGWarpMouseCursorPosition
+      - _kCGColorSpaceDisplayP3
+      - _kCGColorSpaceExtendedLinearSRGB
+      - _kCGColorSpaceExtendedSRGB
+...
