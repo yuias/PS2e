@@ -1,0 +1,31 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit'
+exports:
+  - targets: [ arm64-macos ]
+    symbols:
+      - _IOHIDDeviceCopyMatchingElements
+      - _IOHIDDeviceGetProperty
+      - _IOHIDDeviceGetService
+      - _IOHIDElementGetChildren
+      - _IOHIDElementGetCookie
+      - _IOHIDElementGetLogicalMax
+      - _IOHIDElementGetLogicalMin
+      - _IOHIDElementGetType
+      - _IOHIDElementGetUsage
+      - _IOHIDElementGetUsagePage
+      - _IOHIDManagerCreate
+      - _IOHIDManagerOpen
+      - _IOHIDManagerRegisterDeviceMatchingCallback
+      - _IOHIDManagerRegisterDeviceRemovalCallback
+      - _IOHIDManagerRegisterInputValueCallback
+      - _IOHIDManagerScheduleWithRunLoop
+      - _IOHIDManagerSetDeviceMatchingMultiple
+      - _IOHIDManagerUnscheduleFromRunLoop
+      - _IOHIDValueGetElement
+      - _IOHIDValueGetIntegerValue
+      - _IOObjectRelease
+      - _IOObjectRetain
+      - _IORegistryEntryGetRegistryEntryID
+...

@@ -9,6 +9,20 @@ debugger on both cores, and a lockstep automation interface.
 A PlayStation 2 BIOS image (4 MiB, e.g. SCPH-50000) is required and not
 included.
 
+## Download
+
+The [releases page](https://github.com/yuias/PS2e/releases) has a `.zip` for
+Windows (x86-64) and a `.dmg` for macOS 14.2 or later (Apple silicon), each
+holding `ps2e`, `ps2ctl` and this documentation. The recompilers are x86-64
+only, so the macOS build interprets all three processors and is slower.
+
+The macOS binaries are not notarized, so macOS refuses to open them at first.
+Copy them out of the disk image and clear the quarantine flag:
+
+```
+xattr -d com.apple.quarantine ps2e ps2ctl
+```
+
 ## Build
 
 Requires a recent stable Rust toolchain.

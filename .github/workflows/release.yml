@@ -1,0 +1,153 @@
+name: Release
+
+# A version tag builds the Windows and macOS archives and publishes a GitHub
+# release with them attached. A manual run, or a pull request that changes the
+# packaging or the dependencies, only builds; the archives are then on the run's
+# summary page.
+on:
+  push:
+    # Globs, not regular expressions; the build job checks the exact form.
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      # A dependency update can need a new symbol in packaging/macos-sdk-stubs.
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          # Cross-compiled, because macOS runners can stay queued for a long time.
+          - name: macOS
+            os: ubuntu-latest
+            target: aarch64-apple-darwin
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The crate version has no pre-release part: 1.2.3-rc.1 is a candidate for
+      # version 1.2.3.
+      - name: Check that the tag is a semantic version and matches the crate version
+        if: github.ref_type == 'tag'
+        run: |
+          number='(0|[1-9][0-9]*)'
+          identifier='(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)'
+          if ! [[ "$GITHUB_REF_NAME" =~ ^$number\.$number\.$number(-$identifier(\.$identifier)*)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not a semantic version such as 1.2.3 or 1.2.3-rc.1."
+            exit 1
+          fi
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/ps2-app/Cargo.toml)
+          if [ "$version" != "${GITHUB_REF_NAME%%-*}" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version \"$version\" in crates/ps2-app/Cargo.toml."
+            exit 1
+          fi
+
+      - name: Set up Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+
+      # The C runtime is linked statically so that the archive also runs on a
+      # machine without the Visual C++ redistributable.
+      - name: Build (Windows)
+        if: matrix.name == 'Windows'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --release --locked -p ps2-app --target ${{ matrix.target }}
+          target/${{ matrix.target }}/release/ps2e --help
+
+      # zig brings the C headers and libSystem, but no frameworks. Apple's SDK may
+      # only be used on Apple hardware, so packaging/macos-sdk-stubs names just
+      # the framework symbols the dependencies use. If an update makes the link
+      # fail with "undefined symbol", add that symbol to the .tbd file of the
+      # framework that exports it.
+      - name: Build (macOS)
+        if: matrix.name == 'macOS'
+        env:
+          # cpal links a Core Audio function that first appeared in this version.
+          MACOSX_DEPLOYMENT_TARGET: '14.2'
+          SDKROOT: ${{ github.workspace }}/packaging/macos-sdk-stubs
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          export PATH="$RUNNER_TEMP/zig/bin:$PATH"
+          pip install cargo-zigbuild==0.25.1 ziglang==0.17.1
+          cargo zigbuild --release --locked -p ps2-app --target ${{ matrix.target }}
+
+      # README.md links to LICENSE and docs/, so they keep their relative paths.
+      - name: Collect the files to ship
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=$GITHUB_REF_NAME
+          else
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/ps2-app/Cargo.toml)
+          fi
+          stem="PS2e-$version-$(git rev-parse --short HEAD)"
+          echo "stem=$stem" >> "$GITHUB_ENV"
+          exe=${{ matrix.name == 'Windows' && '.exe' || '' }}
+          mkdir -p "artifacts/$stem"
+          cp "target/${{ matrix.target }}/release/ps2e$exe" "target/${{ matrix.target }}/release/ps2ctl$exe" "artifacts/$stem/"
+          cp -R README.md LICENSE docs "artifacts/$stem/"
+
+      - name: Archive (Windows)
+        if: matrix.name == 'Windows'
+        working-directory: artifacts
+        run: 7z a "$stem.zip" "$stem"
+
+      # macOS mounts an ISO 9660 image under the .dmg extension, and unlike
+      # hdiutil, xorriso runs on Linux. -R keeps the file modes; -r would make the
+      # files read-only, and xattr could then not clear the quarantine flag.
+      - name: Archive (macOS)
+        if: matrix.name == 'macOS'
+        working-directory: artifacts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso
+          xorriso -as mkisofs -V PS2e -R -o "$stem.dmg" "$stem"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PS2e-${{ matrix.name }}
+          path: |
+            artifacts/*.zip
+            artifacts/*.dmg
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "v$GITHUB_REF_NAME" \
+            --generate-notes "${flags[@]}"
