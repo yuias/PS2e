@@ -107,6 +107,7 @@ jobs:
           mkdir -p "artifacts/$stem"
           cp "target/${{ matrix.target }}/release/ps2e$exe" "target/${{ matrix.target }}/release/ps2ctl$exe" "artifacts/$stem/"
           cp -R README.md LICENSE docs "artifacts/$stem/"
+          python3 packaging/third_party_notices.py ${{ matrix.target }} "artifacts/$stem/THIRD-PARTY-NOTICES.txt"
 
       - name: Archive (Windows)
         if: matrix.name == 'Windows'

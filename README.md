@@ -336,4 +336,5 @@ out during bring-up is written up in [docs/hw-notes.md](docs/hw-notes.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The release archives also contain third-party
+code, whose licenses are in their `THIRD-PARTY-NOTICES.txt`.
