@@ -1,6 +1,6 @@
 [package]
 name = "ps2-core"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 description = "Platform-independent PS2 emulator core (wasm-safe)"
