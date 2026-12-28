@@ -78,6 +78,7 @@ pub struct Vu1 {
     #[serde(skip)]
     pub(crate) micro_gen: u32,
     /// Target a compiled JR/JALR left for the exit after its delay pair.
+    #[cfg(all(feature = "jit", target_arch = "x86_64"))]
     #[serde(skip)]
     pub(crate) jit_target: u32,
     /// The integer branch hazard: a branch reads a VI register the lower
@@ -99,6 +100,7 @@ pub struct Vu1 {
     /// Data memory's base address, so translated loads and stores reach it
     /// without unpacking a slice. Refreshed at every program entry, since
     /// deserializing moves the allocation.
+    #[cfg(all(feature = "jit", target_arch = "x86_64"))]
     #[serde(skip)]
     pub(crate) data_ptr: usize,
     /// VU1's recompiler; `None` runs the interpreter. Translated code is
@@ -143,11 +145,13 @@ impl Vu1 {
             itop: 0,
             next_pc: 0,
             micro_gen: 0,
+            #[cfg(all(feature = "jit", target_arch = "x86_64"))]
             jit_target: 0,
             vi_written_reg: 0,
             vi_written_val: 0,
             vi_hazard_reg: 0,
             vi_hazard_val: 0,
+            #[cfg(all(feature = "jit", target_arch = "x86_64"))]
             data_ptr: 0,
             #[cfg(all(feature = "jit", target_arch = "x86_64"))]
             jit: None,

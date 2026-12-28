@@ -448,6 +448,7 @@ impl Cpu {
     /// whether control was diverted (a branch registered or an exception
     /// taken), which ends the block. `in_delay` marks a branch delay slot,
     /// so an exception raised there reports the branch as its EPC.
+    #[cfg(all(feature = "jit", target_arch = "x86_64"))]
     pub(crate) fn exec_at(&mut self, bus: &mut Bus, addr: u32, instr: u32, in_delay: bool) -> bool {
         self.current_pc = addr;
         self.in_delay = in_delay;
