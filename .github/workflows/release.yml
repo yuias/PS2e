@@ -29,10 +29,12 @@ jobs:
           - name: Windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
+            platform: win-x64
           # Cross-compiled, because macOS runners can stay queued for a long time.
           - name: macOS
             os: ubuntu-latest
             target: aarch64-apple-darwin
+            platform: osx-arm64
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     defaults:
@@ -99,7 +101,7 @@ jobs:
           else
             version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/ps2-app/Cargo.toml)
           fi
-          stem="PS2e-$version-$(git rev-parse --short HEAD)"
+          stem="PS2e-$version-$(git rev-parse --short HEAD)-${{ matrix.platform }}"
           echo "stem=$stem" >> "$GITHUB_ENV"
           exe=${{ matrix.name == 'Windows' && '.exe' || '' }}
           mkdir -p "artifacts/$stem"
