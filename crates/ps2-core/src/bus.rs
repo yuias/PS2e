@@ -1650,10 +1650,12 @@ pub struct Bus {
     /// may still retire. The IOP retires one instruction per
     /// [`crate::EE_PER_IOP`] cycles, so the pair fixes the time of any bus
     /// access made inside the chain. Scratch: not part of machine state.
+    #[cfg(all(feature = "jit", target_arch = "x86_64"))]
     #[serde(skip)]
     pub(crate) iop_chain_start: u64,
     /// Chains the IOP recompiler ended because an access left IOP RAM.
     /// Counted here because only the memory helpers see one.
+    #[cfg(all(feature = "jit", target_arch = "x86_64"))]
     #[serde(skip)]
     pub(crate) iop_mmio_exits: u64,
     /// Addresses of `iop_ram` and `iop_code_pages` for the IOP
@@ -1770,7 +1772,9 @@ impl Bus {
             iop_dirty_code_writes: Vec::new(),
             iop_dirty_code_pages: Vec::new(),
             iop_jit_flush_needed: false,
+            #[cfg(all(feature = "jit", target_arch = "x86_64"))]
             iop_chain_start: 0,
+            #[cfg(all(feature = "jit", target_arch = "x86_64"))]
             iop_mmio_exits: 0,
             iop_ram_ptr: 0,
             iop_code_pages_ptr: 0,

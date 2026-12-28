@@ -722,6 +722,7 @@ impl Ps2System {
     /// many instructions: IOP slots and timers keep their cadence, vblank
     /// edges land on the exact cycle, and cycles with nothing due are
     /// skipped in bulk.
+    #[cfg(all(feature = "jit", target_arch = "x86_64"))]
     fn advance(&mut self, mut n: u64) {
         while n > 0 {
             if self.iop.idle && !self.iop.interrupt_pending(&self.bus) {
@@ -804,6 +805,7 @@ impl Ps2System {
     }
 
     /// `g` IOP slots, [`EE_PER_IOP`] cycles apart, with nothing else due.
+    #[cfg(all(feature = "jit", target_arch = "x86_64"))]
     fn run_iop_groups(&mut self, g: u64) {
         let _guard = prof::scope(prof::Slot::Iop);
         let mut left = g;

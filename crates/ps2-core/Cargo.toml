@@ -14,13 +14,16 @@ serde-big-array = "0.5"
 serde_bytes = "0.11"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rayon = { version = "1", optional = true }
+
+# Only the recompilers use these, and they exist for x86-64 alone.
+[target.'cfg(target_arch = "x86_64")'.dependencies]
 dynasm = { version = "5", optional = true }
 dynasmrt = { version = "5", optional = true }
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Memory"], optional = true }
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(all(unix, target_arch = "x86_64"))'.dependencies]
 libc = { version = "0.2", optional = true }
 
 [features]
